@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LEDGER/X — Precision Trading Journal</title>
+  <!-- Memuat font editorial & monospace presisi tinggi untuk angka tabular -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- =====================================================================
+       TOP UTILITY BAR: Identitas Aplikasi, Konfigurasi Saldo Awal & Manajemen File
+       ===================================================================== -->
+  <header class="topbar">
+    <div class="topbar__brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1 class="brand-title">LEDGER<span>/X</span></h1>
+        <p class="brand-subtitle">Execution & Performance Audit</p>
+      </div>
+    </div>
+
+    <div class="topbar__controls">
+      <label class="currency-control" for="currencySelect" title="Mata uang tampilan; kurs ditetapkan 1 USD = Rp 16.500 = 100 USC">
+        <span class="currency-control__label">CURRENCY</span>
+        <select id="currencySelect" class="currency-control__select" aria-label="Pilih mata uang tampilan">
+          <option value="USD">USD</option>
+          <option value="IDR">IDR</option>
+          <option value="USC">USC</option>
+        </select>
+      </label>
+
+      <!-- Input saldo awal akun untuk menghitung persentase return & equity curve -->
+      <label class="balance-control" for="startingBalanceInput" title="Saldo awal akun untuk kalkulasi return & equity curve">
+        <span class="balance-control__label" id="initialEquityLabel">INITIAL EQUITY (USD)</span>
+        <input
+          type="number"
+          id="startingBalanceInput"
+          class="balance-control__input tabular"
+          step="100"
+          min="1"
+          value="10000"
+        />
+      </label>
+
+      <div class="action-group">
+        <button type="button" id="btnExportCsv" class="btn btn--ghost" title="Unduh data sebagai CSV">
+          Export CSV
+        </button>
+        <button type="button" id="btnExportJson" class="btn btn--ghost" title="Cadangkan data sebagai JSON">
+          Export JSON
+        </button>
+        <label class="btn btn--ghost file-btn" for="inputImportJson" title="Pulihkan data dari file JSON">
+          Import JSON
+          <input type="file" id="inputImportJson" accept=".json,application/json" hidden />
+        </label>
+        <button type="button" id="btnResetDemo" class="btn btn--ghost" title="Muat ulang data contoh bawaan">
+          Demo Data
+        </button>
+        <button type="button" id="btnOpenModal" class="btn btn--primary">
+          + Log Execution
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- =====================================================================
+         KPI STRIP: 6 Metrik Inti Performa Trading
+         ===================================================================== -->
+    <section class="kpi-strip" aria-label="Ringkasan Performa Trading">
+      <article class="kpi-cell">
+        <span class="kpi-cell__label">NET P&L</span>
+        <div class="kpi-cell__value tabular" id="kpiNetPnl">$0.00</div>
+        <span class="kpi-cell__meta tabular" id="kpiNetReturn">0.00% on initial equity</span>
+      </article>
+
+      <article class="kpi-cell">
+        <span class="kpi-cell__label">WIN RATE</span>
+        <div class="kpi-cell__value tabular" id="kpiWinRate">0.0%</div>
+        <span class="kpi-cell__meta tabular" id="kpiWinLossCount">0W / 0L / 0BE</span>
+      </article>
+
+      <article class="kpi-cell">
+        <span class="kpi-cell__label">PROFIT FACTOR</span>
+        <div class="kpi-cell__value tabular" id="kpiProfitFactor">0.00</div>
+        <span class="kpi-cell__meta tabular" id="kpiGrossRatio">GP $0 / GL $0</span>
+      </article>
+
+      <article class="kpi-cell">
+        <span class="kpi-cell__label">AVG WIN / AVG LOSS</span>
+        <div class="kpi-cell__value tabular" id="kpiAvgWinLoss">$0 / $0</div>
+        <span class="kpi-cell__meta tabular" id="kpiPayoffRatio">Payoff Ratio: 0.00x</span>
+      </article>
+
+      <article class="kpi-cell">
+        <span class="kpi-cell__label">EXPECTANCY & AVG R</span>
+        <div class="kpi-cell__value tabular" id="kpiExpectancy">$0.00</div>
+        <span class="kpi-cell__meta tabular" id="kpiAvgR">Avg R-Multiple: N/A</span>
+      </article>
+
+      <article class="kpi-cell">
+        <span class="kpi-cell__label">EXECUTIONS & STREAK</span>
+        <div class="kpi-cell__value tabular" id="kpiTotalTrades">0</div>
+        <span class="kpi-cell__meta tabular" id="kpiStreak">Streak: —</span>
+      </article>
+    </section>
+
+    <!-- =====================================================================
+         ANALYTICS GRID: Grafik Equity Curve (Canvas) & Breakdown Strategi/Pair
+         ===================================================================== -->
+    <section class="analytics-grid">
+      <!-- Panel Kiri: Grafik Equity Curve Native HTML5 Canvas -->
+      <div class="panel panel--chart">
+        <div class="panel__header">
+          <div>
+            <h2 class="panel__title">EQUITY CURVE</h2>
+            <p class="panel__subtitle">Akumulasi ekuitas bersih kronologis berdasarkan filter aktif</p>
+          </div>
+          <div class="chart-readout tabular" id="chartHoverReadout">
+            Current Equity: <strong id="currentEquityDisplay">$10,000.00</strong>
+          </div>
+        </div>
+        <div class="canvas-wrapper" id="canvasWrapper">
+          <canvas id="equityCanvas" aria-label="Grafik Pertumbuhan Ekuitas Trading"></canvas>
+          <div class="canvas-tooltip tabular" id="canvasTooltip" hidden></div>
+        </div>
+      </div>
+
+      <!-- Panel Kanan: Ringkasan Performa per Setup / Pair -->
+      <div class="panel panel--breakdown">
+        <div class="panel__header">
+          <div>
+            <h2 class="panel__title">PERFORMANCE BREAKDOWN</h2>
+            <p class="panel__subtitle">Distribusi P&L & akurasi eksekusi</p>
+          </div>
+          <div class="segmented-control" role="tablist" aria-label="Mode Pengelompokan">
+            <button type="button" class="segmented-control__btn is-active" data-breakdown="setup">
+              By Setup
+            </button>
+            <button type="button" class="segmented-control__btn" data-breakdown="symbol">
+              By Pair
+            </button>
+          </div>
+        </div>
+
+        <div class="breakdown-list" id="breakdownList">
+          <!-- Dirender secara dinamis oleh app.js -->
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         EXECUTION LEDGER: Toolbar Filter, Pencarian, Sorting & Tabel Riwayat
+         ===================================================================== -->
+    <section class="panel panel--ledger">
+      <div class="ledger-toolbar">
+        <div class="ledger-toolbar__title">
+          <h2 class="panel__title">EXECUTION LEDGER</h2>
+          <span class="badge-count tabular" id="filteredCountBadge">0 entries</span>
+        </div>
+
+        <div class="filter-bar">
+          <!-- Pencarian Teks -->
+          <input
+            type="search"
+            id="filterSearch"
+            class="control-input control-input--search"
+            placeholder="Cari pair, setup, catatan, tag..."
+            aria-label="Cari riwayat trade"
+          />
+
+          <!-- Filter Arah Posisi -->
+          <select id="filterDirection" class="control-select" aria-label="Filter arah posisi">
+            <option value="ALL">Direction: All</option>
+            <option value="LONG">Long / Buy</option>
+            <option value="SHORT">Short / Sell</option>
+          </select>
+
+          <!-- Filter Hasil Trade -->
+          <select id="filterOutcome" class="control-select" aria-label="Filter hasil trade">
+            <option value="ALL">Outcome: All</option>
+            <option value="WIN">Win (> 0)</option>
+            <option value="LOSS">Loss (< 0)</option>
+            <option value="BE">Breakeven (0)</option>
+          </select>
+
+          <!-- Filter Setup/Strategi (opsi diisi otomatis dari data) -->
+          <select id="filterSetup" class="control-select" aria-label="Filter strategi">
+            <option value="ALL">Setup: All</option>
+          </select>
+
+          <!-- Sorting -->
+          <select id="sortOrder" class="control-select" aria-label="Urutkan tabel">
+            <option value="DATE_DESC">Sort: Terbaru</option>
+            <option value="DATE_ASC">Sort: Terlama</option>
+            <option value="PNL_DESC">Sort: P&L Tertinggi</option>
+            <option value="PNL_ASC">Sort: P&L Terendah</option>
+          </select>
+
+          <button type="button" id="btnClearFilters" class="btn btn--ghost btn--sm">
+            Reset Filter
+          </button>
+        </div>
+      </div>
+
+      <!-- Tabel Data Responsif -->
+      <div class="table-container">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Date / Session</th>
+              <th>Instrument</th>
+              <th>Side</th>
+              <th class="num">Size</th>
+              <th class="num">Entry → Exit</th>
+              <th class="num">Stop Loss</th>
+              <th class="num">R-Mult</th>
+              <th class="num">Net P&L</th>
+              <th>Setup & Tags</th>
+              <th>Execution Notes</th>
+              <th class="actions-col">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="ledgerTableBody">
+            <!-- Baris trade dirender secara aman oleh app.js -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- =====================================================================
+       MODAL DRAWER: Form Pencatatan & Edit Trade dengan Kalkulator Real-Time
+       ===================================================================== -->
+  <div class="modal-backdrop" id="tradeModalBackdrop" hidden>
+    <div
+      class="modal-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modalTitle"
+    >
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="modalTitle">LOG NEW EXECUTION</h2>
+          <p class="modal-subtitle">Kalkulasi P&L bersih dan R-Multiple dihitung otomatis sebelum disimpan</p>
+        </div>
+        <button type="button" class="btn-icon" id="btnCloseModal" aria-label="Tutup form">
+          ×
+        </button>
+      </div>
+
+      <form id="tradeForm" class="trade-form" novalidate>
+        <!-- Hidden input untuk menyimpan ID saat mode Edit -->
+        <input type="hidden" id="tradeId" />
+
+        <!-- Baris 1: Waktu, Simbol, Arah -->
+        <div class="form-grid form-grid--3">
+          <div class="form-field">
+            <label for="tradeDate">Execution Date & Time *</label>
+            <input type="datetime-local" id="tradeDate" required />
+          </div>
+
+          <div class="form-field">
+            <label for="tradeSymbol">Symbol / Pair *</label>
+            <input
+              type="text"
+              id="tradeSymbol"
+              placeholder="XAUUSD, BTCUSDT, BBCA"
+              list="symbolSuggestions"
+              required
+            />
+            <datalist id="symbolSuggestions">
+              <option value="XAUUSD"></option>
+              <option value="EURUSD"></option>
+              <option value="GBPUSD"></option>
+              <option value="USDJPY"></option>
+              <option value="BTCUSDT"></option>
+              <option value="ETHUSDT"></option>
+              <option value="NAS100"></option>
+              <option value="BBCA"></option>
+            </datalist>
+          </div>
+
+          <div class="form-field">
+            <label for="tradeDirection">Direction / Side *</label>
+            <select id="tradeDirection" required>
+              <option value="LONG">LONG (Buy)</option>
+              <option value="SHORT">SHORT (Sell)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Baris 2: Harga Entry, Exit, Stop Loss, Quantity/Multiplier -->
+        <div class="form-grid form-grid--4">
+          <div class="form-field">
+            <label for="tradeEntry">Entry Price *</label>
+            <input type="number" id="tradeEntry" step="any" min="0.000001" placeholder="0.00" required />
+          </div>
+
+          <div class="form-field">
+            <label for="tradeExit">Exit Price *</label>
+            <input type="number" id="tradeExit" step="any" min="0.000001" placeholder="0.00" required />
+          </div>
+
+          <div class="form-field">
+            <label for="tradeStopLoss">Stop Loss (Opsional)</label>
+            <input type="number" id="tradeStopLoss" step="any" min="0" placeholder="Untuk hitung R" />
+          </div>
+
+          <div class="form-field">
+            <label for="tradeQuantity" title="Jumlah unit/koin/saham atau nilai kontrak efektif (misal: 100 oz untuk 1 lot XAUUSD)">
+              Position Units / Size *
+            </label>
+            <input type="number" id="tradeQuantity" step="any" min="0.000001" value="1" required />
+          </div>
+        </div>
+
+        <!-- Baris 3: Fee, Setup, Session/Timeframe -->
+        <div class="form-grid form-grid--3">
+          <div class="form-field">
+            <label for="tradeFee" id="tradeFeeLabel">Commission / Swap (USD)</label>
+            <input type="number" id="tradeFee" step="any" min="0" value="0" placeholder="0.00" />
+          </div>
+
+          <div class="form-field">
+            <label for="tradeSetup">Strategy / Setup *</label>
+            <input
+              type="text"
+              id="tradeSetup"
+              placeholder="Liquidity Sweep, Breakout..."
+              list="setupSuggestions"
+              required
+            />
+            <datalist id="setupSuggestions">
+              <option value="Liquidity Sweep"></option>
+              <option value="Trend Pullback"></option>
+              <option value="Opening Range Breakout"></option>
+              <option value="Mean Reversion"></option>
+              <option value="News Momentum"></option>
+            </datalist>
+          </div>
+
+          <div class="form-field">
+            <label for="tradeSession">Session / Timeframe</label>
+            <input type="text" id="tradeSession" placeholder="London / M15" />
+          </div>
+        </div>
+
+        <!-- Baris 4: Tags & Catatan Evaluasi Post-Trade -->
+        <div class="form-grid form-grid--2">
+          <div class="form-field">
+            <label for="tradeTags">Tags (pisahkan dengan koma)</label>
+            <input type="text" id="tradeTags" placeholder="A+ Setup, Disciplined, FOMO" />
+          </div>
+
+          <div class="form-field">
+            <label for="tradeNotes">Post-Trade Review & Psychology</label>
+            <input
+              type="text"
+              id="tradeNotes"
+              placeholder="Alasan entry, manajemen risiko, kondisi emosi..."
+            />
+          </div>
+        </div>
+
+        <!-- Live Preview Kalkulasi Sebelum Disimpan -->
+        <div class="live-calc-bar tabular" id="liveCalcBar">
+          <div class="live-calc-item">
+            <span>GROSS P&L</span>
+            <strong id="previewGrossPnl">$0.00</strong>
+          </div>
+          <div class="live-calc-item">
+            <span>NET P&L</span>
+            <strong id="previewNetPnl">$0.00</strong>
+          </div>
+          <div class="live-calc-item">
+            <span>R-MULTIPLE</span>
+            <strong id="previewRMultiple">N/A</strong>
+          </div>
+        </div>
+
+        <p class="form-error" id="formErrorMsg" role="alert" hidden></p>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn--ghost" id="btnCancelForm">Batal</button>
+          <button type="submit" class="btn btn--primary" id="btnSaveTrade">Simpan Execution</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notifikasi Ringan -->
+  <div class="toast" id="toastNotification" role="status" aria-live="polite" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
